@@ -6,7 +6,7 @@ An end-to-end symbolic music pipeline in PyTorch. It analyzes and visualizes nea
 
 `Python` `PyTorch` `MIDI` `Transformer` `pandas` `matplotlib` `seaborn`
 
-**[▶ Watch the project video](https://drive.google.com/file/d/1RA9kkBZNJYXDuufZ90uyMZ6ZwVzCkfGB/view?usp=sharing)** · [Listen to the outputs](#listen) · [Notebook](pipeline.ipynb)
+**[▶ Watch the project video](https://drive.google.com/file/d/1RA9kkBZNJYXDuufZ90uyMZ6ZwVzCkfGB/view?usp=sharing)** (about 20 minutes: data analysis, modeling and evaluation) · [Listen to the outputs](#listen) · [Notebook](pipeline.ipynb)
 
 ## Highlights
 
@@ -73,9 +73,17 @@ BAR  POS_0 VEL_18 NOTE_60 DUR_4  POS_0 VEL_16 NOTE_64 DUR_4  POS_4 ...  BAR ...
 
 ## 3. Model and training
 
+**Design choices.** Both tasks are next-token prediction over the same event stream, so one autoregressive model serves both.
+
+| Decision | Options considered | Choice and reason |
+| --- | --- | --- |
+| Music representation | Piano roll vs. event tokens | **REMI events:** a 202-token vocabulary instead of very long, memory-heavy piano-roll sequences, and illegal token orders can be blocked at generation time. The cost is assuming 4/4. |
+| Sequence model | n-gram / Markov, LSTM, Transformer | **Causal Transformer:** n-grams forget structure after a few events and LSTMs struggle with long context, while a 512-token window covers roughly a phrase of dense piano. Overfitting risk is managed with dropout, weight decay, augmentation and best-validation checkpointing. |
+
+
 | Setting | Value |
 | --- | --- |
-| Architecture | Decoder-only causal Transformer, pre-LayerNorm, tied input/output embeddings |
+| Architecture | Decoder-only causal Transformer: token and learned position embeddings, causal attention mask, pre-LayerNorm, GELU, dropout 0.1, output layer tied to the input embedding |
 | Size | 6 layers, 6 heads, `d_model` 384, feed-forward 1,536, 10.92M parameters |
 | Context and batch | 512-token windows, batch size 24 |
 | Optimizer | AdamW, weight decay 0.05, gradient clipping 1.0, mixed precision |
@@ -112,7 +120,7 @@ The baseline is a unigram sampler that draws each `POS`, `VEL`, `NOTE` and `DUR`
 | --- | --- |
 | ![Generated note density](figures/generated_note_density.png) | ![Generated pitch-class entropy](figures/generated_pitch_class_entropy.png) |
 
-Both Transformer outputs sit close to the corpus density, while the baseline is much sparser. The baseline's slightly higher entropy reflects randomness rather than richer harmony.
+Both Transformer outputs sit close to the corpus density, while the baseline is much sparser and, when played back, sounds sparse and disjointed. The baseline's slightly higher entropy reflects randomness rather than richer harmony.
 
 **Continuation coherence (Task 2):** the conditioned output is split at the end of the 4-bar prompt.
 
