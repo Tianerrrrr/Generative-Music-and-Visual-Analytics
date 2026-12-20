@@ -1,58 +1,163 @@
 # Generative Music & Visual Analytics
 
-A symbolic music pipeline in PyTorch: it analyzes about 199 hours of piano performances, trains a Transformer from scratch on MIDI event sequences, then composes original piano pieces and continues existing musical prompts.
-
-`Python` `PyTorch` `MIDI` `pandas` `seaborn`
+An end-to-end symbolic music pipeline in PyTorch. It analyzes and visualizes nearly 200 hours of expert piano performances, trains a Transformer from scratch on MIDI event sequences, composes original piano pieces, and continues existing musical prompts.
 
 **Team project**, completed by Yuting Zhou together with teammates.
+
+`Python` `PyTorch` `MIDI` `Transformer` `pandas` `matplotlib` `seaborn`
+
+**[▶ Watch the project video](https://drive.google.com/file/d/1RA9kkBZNJYXDuufZ90uyMZ6ZwVzCkfGB/view?usp=sharing)** · [Listen to the outputs](#listen) · [Notebook](pipeline.ipynb)
+
+## Highlights
+
+- **Visual analytics at corpus scale:** parsed and cleaned 1,276 MAESTRO v3 performances (198.65 hours, 60 composers, about 7 million notes) and visualized rhythm, pitch, dynamics and polyphony across the whole corpus.
+- **From MIDI to sequences:** REMI-style tokenization turns each piece into a stream of 202 event types; ±1 semitone pitch augmentation triples the training data.
+- **Transformer trained from scratch:** a 10.92M-parameter decoder-only Transformer reaches a validation perplexity of **6.59**, with train and validation loss staying close.
+- **Two generation tasks with one model:** it composes an original 32-bar piece from a single start token and continues a 4-bar prompt from an unseen test performance for 28 more bars.
+- **Evaluation beyond loss:** generated pieces are compared with the real corpus and a unigram baseline on note density, polyphony, pitch range and pitch-class entropy, plus prompt-to-continuation coherence metrics.
 
 ## Listen
 
 | Output | What it is |
 | --- | --- |
-| [symbolic_unconditioned.mid](outputs/symbolic_unconditioned.mid) | Original piece generated from a single start token (about 64 s) |
-| [symbolic_conditioned.mid](outputs/symbolic_conditioned.mid) | Continuation of the first 4 bars of a held-out test piece (about 62 s) |
+| [symbolic_unconditioned.mid](outputs/symbolic_unconditioned.mid) | **Original composition:** 33 bars, about 64 s, generated from a single start token |
+| [symbolic_conditioned.mid](outputs/symbolic_conditioned.mid) | **Continuation:** the first 4 bars of a held-out test performance, followed by 28 generated bars (about 62 s) |
 
-Download the files and open them in any MIDI player, such as GarageBand or MuseScore.
+Download either file and open it in any MIDI player, such as GarageBand or MuseScore.
 
-## Visual analysis
+## Pipeline
 
-Statistics over 1,276 performances (198.65 hours, 60 composers) from MAESTRO v3:
+```
+MAESTRO v3 MIDI  ->  parse & clean  ->  visual analysis  ->  REMI tokens  ->  Transformer  ->  constrained sampling  ->  evaluation
+   1,276 files       1,276 kept        11 figures          74M tokens       10.92M params      18 candidates/task      vs. corpus & baseline
+```
 
-| Rhythm and texture | Polyphony |
+Everything runs in one notebook, [`pipeline.ipynb`](pipeline.ipynb), from raw data to the final MIDI files.
+
+## 1. Visual analysis of the corpus
+
+The dataset is MAESTRO v3: concert performances by expert pianists, recorded on Yamaha Disklavier pianos so every key press keeps its exact timing and velocity. Every file is parsed with `miditoolkit`; pieces that are unreadable or have fewer than 50 notes are dropped.
+
+| Split | Files | Hours | Mean notes per file |
+| --- | --- | --- | --- |
+| Train | 962 | 159.24 | 5,883 |
+| Validation | 137 | 19.43 | 4,667 |
+| Test | 177 | 19.98 | 4,189 |
+
+| Rhythm: note density | Polyphony |
 | --- | --- |
 | ![Note density](figures/note_density.png) | ![Maximum polyphony](figures/max_polyphony.png) |
+| Notes per second cluster around a median of **9.88**. This median later becomes the target density for choosing generated samples. | Most pieces reach about **8 simultaneous notes**, so the model has to handle chords and melody together, not a single line. |
 | **Pitch** | **Dynamics** |
 | ![Pitch histogram](figures/pitch_histogram.png) | ![Velocity histogram](figures/velocity_histogram.png) |
+| Playing concentrates in the middle of the keyboard (about MIDI 40–90), which sets the model's pitch range of 21–108. | Velocities span a wide dynamic range, so velocity is kept as 32 bins to preserve expressive loud and soft playing. |
+| **Tonality** | **Length** |
+| ![Pitch-class histogram](figures/pitch_class_histogram.png) | ![Piece duration](figures/piece_duration.png) |
+| The 12 pitch classes are used unevenly, as expected in tonal music, so a good generated piece should not be flat or random. | Pieces last several minutes (median 7.2 min), far longer than any training window. |
 
-## Approach
+![REMI token length per song](figures/token_length.png)
 
-1. **Tokenization:** REMI-style events (`BAR`, `POS`, `VEL`, `NOTE`, `DUR`) with a 202-token vocabulary. The training split is augmented by ±1 semitone.
-2. **Model:** a 10.92M-parameter decoder-only Transformer (6 layers, 6 heads, `d_model` 384, 512-token context), trained from scratch for 6,000 steps.
-3. **Generation:** grammar-constrained sampling keeps the event stream valid. Of 18 candidates per task, the pipeline keeps the one whose statistics best match the validation set.
+After tokenization, the median piece is 17,689 tokens long, and every piece is longer than the 512-token context window. The model is therefore trained on fixed 512-token windows sampled from the full token stream.
 
-## Results
+## 2. Tokenization
 
-Best validation perplexity: **6.59**, at step 5,500.
+Each piece becomes a 1-D stream of REMI-style events on a 16-step-per-bar grid (4/4 assumed):
 
-![Validation perplexity](figures/validation_perplexity.png)
+```
+BAR  POS_0 VEL_18 NOTE_60 DUR_4  POS_0 VEL_16 NOTE_64 DUR_4  POS_4 ...  BAR ...
+```
 
-| | Notes per second | Max polyphony | Pitch-class entropy (bits) |
-| --- | --- | --- | --- |
-| Transformer, original piece | 9.65 | 7 | 3.21 |
-| Transformer, continuation | 9.16 | 7 | 3.43 |
-| Unigram baseline | 6.00 | 6 | 3.58 |
+- Every note is 4 tokens (`POS -> VEL -> NOTE -> DUR`), and every bar starts with `BAR`.
+- The vocabulary has 202 tokens: 16 positions, 32 velocity bins, 88 pitches and 64 duration bins, plus `BAR` and `PAD`.
+- The training split is transposed by -1, 0 and +1 semitone (68.8M tokens). Validation and test are not augmented, so the reported metrics stay honest. Wider shifts such as ±3 made validation perplexity worse.
 
-The corpus mean is 10.38 notes per second.
+## 3. Model and training
+
+| Setting | Value |
+| --- | --- |
+| Architecture | Decoder-only causal Transformer, pre-LayerNorm, tied input/output embeddings |
+| Size | 6 layers, 6 heads, `d_model` 384, feed-forward 1,536, 10.92M parameters |
+| Context and batch | 512-token windows, batch size 24 |
+| Optimizer | AdamW, weight decay 0.05, gradient clipping 1.0, mixed precision |
+| Learning rate | 250-step warmup to 4e-4, cosine decay to 3e-5 |
+| Schedule | 6,000 steps (about 12 minutes on an RTX 4060 Laptop GPU), seed 253 |
+| Checkpoint | The step with the lowest validation loss (step 5,500) |
+
+| Loss | Validation perplexity |
+| --- | --- |
+| ![Training loss](figures/training_loss.png) | ![Validation perplexity](figures/validation_perplexity.png) |
+
+Best validation loss is **1.886**, a perplexity of **6.59**. Train and validation loss stay close throughout, so the model generalizes instead of memorizing pieces.
+
+## 4. Generation
+
+- **Grammar-constrained decoding:** at each step only valid next events are allowed (for example, `NOTE` must follow `VEL`), so every output is a valid MIDI file. Each bar is kept between 3 and 22 notes.
+- **Sampling:** temperature, top-k = 24 and top-p, with a repetition penalty of 1.15 so the model does not get stuck on one pitch.
+- **Candidate selection:** for each task, 18 candidates are sampled over temperatures 0.8–1.1 and top-p 0.92 / 0.96. The pipeline keeps the one closest to the corpus in note density, mean pitch, polyphony, pitch range and pitch-class entropy.
+- **Task 1, original composition:** starts from a single `BAR` token and generates 32 bars.
+- **Task 2, continuation:** starts from the first 4 bars of an unseen test performance and generates 28 more bars.
+
+## 5. Evaluation
+
+The baseline is a unigram sampler that draws each `POS`, `VEL`, `NOTE` and `DUR` independently from the training data. It uses the same vocabulary and decoder, so any gap shows what the Transformer learned about how events fit together.
+
+| | Notes | Notes per second | Pitch range | Max polyphony | Pitch-class entropy (bits) |
+| --- | --- | --- | --- | --- | --- |
+| Corpus median | | 9.88 | | 8 | |
+| Transformer, original | 613 | 9.65 | 44–87 | 7 | 3.21 |
+| Transformer, continuation | 567 | 9.16 | 33–90 | 7 | 3.43 |
+| Unigram baseline | 384 | 6.00 | 26–98 | 6 | 3.58 |
+
+| Note density vs. corpus median | Pitch-class entropy |
+| --- | --- |
+| ![Generated note density](figures/generated_note_density.png) | ![Generated pitch-class entropy](figures/generated_pitch_class_entropy.png) |
+
+Both Transformer outputs sit close to the corpus density, while the baseline is much sparser. The baseline's slightly higher entropy reflects randomness rather than richer harmony.
+
+**Continuation coherence (Task 2):** the conditioned output is split at the end of the 4-bar prompt.
+
+| Metric | Value | What it means |
+| --- | --- | --- |
+| First-note jump at the seam | 10 semitones | Stays within an octave |
+| Mean-pitch jump between the bars around the seam | 2.45 semitones | Smooth register transition |
+| Pitch-class overlap (Jaccard) | 0.667 | Mostly the same set of notes as the prompt |
+| Pitch-class distribution similarity (cosine) | 0.517 | Related, but not identical, tonal profile |
+| Density ratio, continuation / prompt | 0.674 | Continuation is sparser than the busy prompt (8.8 vs. 13.05 notes/s) |
+
+Listening is the final check on musical quality, since these metrics catch failures but cannot measure taste.
+
+## Limitations
+
+- Next-token loss does not directly optimize how good the music sounds.
+- The simplified REMI tokenizer assumes 4/4 bars and a fixed grid.
+- MAESTRO MIDI is stored at 120 BPM, so tempo is not really modeled.
+- The 512-token context covers only a few bars, which limits long-range structure.
+
+## Related work
+
+- **Performance RNN** (Simon & Oore, 2017): LSTM-based expressive MIDI generation.
+- **Music Transformer** (Huang et al., 2019): self-attention for long-range musical structure.
+- **Pop Music Transformer / REMI** (Huang & Yang, 2020): the bar/position/note event representation adapted here.
+
+This project follows the same idea, music generation as sequence modeling, with a smaller model, a simplified tokenizer and a shorter context.
+
+## Repository structure
+
+| Path | What it is |
+| --- | --- |
+| `pipeline.ipynb` | The full pipeline with saved outputs: data analysis, tokenization, training, generation and evaluation |
+| `outputs/` | The two generated MIDI files |
+| `figures/` | Figures exported from the notebook |
+| `requirements.txt` | Python dependencies |
 
 ## Run
 
-1. `pip install -r requirements.txt`
+1. `pip install -r requirements.txt` (install a CUDA build of PyTorch for GPU training)
 2. Download the MIDI-only archive of [MAESTRO v3.0.0](https://magenta.tensorflow.org/datasets/maestro) and extract it to `data/raw/maestro-v3.0.0/`.
-3. Run all cells of `pipeline.ipynb` from the repository root. The saved run trained in about 12 minutes on an RTX 4060 Laptop GPU; parsing and tokenizing the data took about 15 minutes more.
+3. Run all cells of `pipeline.ipynb` from the repository root. Parsing and tokenizing take about 15 minutes; training takes about 12 minutes on an RTX 4060 Laptop GPU.
 
-The dataset and the trained checkpoint are not included.
+The dataset and the trained checkpoint are not included in this repository.
 
 ## Data credit
 
-MAESTRO dataset: Hawthorne et al., "Enabling Factorized Piano Music Modeling and Generation with the MAESTRO Dataset," ICLR 2019. The dataset has its own license; see the MAESTRO page.
+Curtis Hawthorne et al., "Enabling Factorized Piano Music Modeling and Generation with the MAESTRO Dataset," ICLR 2019. MAESTRO is distributed under its own license; see the dataset page.
