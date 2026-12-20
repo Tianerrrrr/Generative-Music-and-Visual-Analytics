@@ -6,7 +6,9 @@ An end-to-end symbolic music pipeline in PyTorch. It analyzes and visualizes nea
 
 `Python` `PyTorch` `MIDI` `Transformer` `pandas` `matplotlib` `seaborn`
 
-**[▶ Watch the project video](https://drive.google.com/file/d/1RA9kkBZNJYXDuufZ90uyMZ6ZwVzCkfGB/view?usp=sharing)** (about 20 minutes: data analysis, modeling and evaluation) · [Listen to the outputs](#listen) · [Notebook](pipeline.ipynb)
+**[▶ Watch the project video](https://youtu.be/8IduLtqsTI0)** (about 20 minutes: data analysis, modeling and evaluation) · [Listen to the outputs](#listen) · [Notebook](pipeline.ipynb)
+
+[![Project video](https://img.youtube.com/vi/8IduLtqsTI0/hqdefault.jpg)](https://youtu.be/8IduLtqsTI0)
 
 ## Highlights
 
