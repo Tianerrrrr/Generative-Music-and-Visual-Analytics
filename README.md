@@ -10,6 +10,13 @@ An end-to-end symbolic music pipeline in PyTorch. It analyzes and visualizes nea
 
 [![Project video](https://img.youtube.com/vi/8IduLtqsTI0/hqdefault.jpg)](https://youtu.be/8IduLtqsTI0)
 
+## How we worked
+
+- **Learning by building:** we built every step ourselves, from raw MIDI files to finished pieces, and compared the options at each step (see [Design choices](#3-model-and-training)).
+- **Data before modeling:** the corpus analysis set our later decisions, such as the pitch range and the target note density.
+- **Test, then adjust:** wider pitch shifts made validation perplexity worse, so we kept ±1 semitone.
+- **Finishing the job:** the project ends with playable pieces, an evaluation against a baseline, and a 20-minute video that explains the whole process.
+
 ## Highlights
 
 - **Visual analytics at corpus scale:** parsed and cleaned 1,276 MAESTRO v3 performances (198.65 hours, 60 composers, about 7 million notes) and visualized rhythm, pitch, dynamics and polyphony across the whole corpus.
