@@ -12,7 +12,7 @@ An end-to-end symbolic music pipeline in PyTorch. It analyzes and visualizes nea
 
 ## How we worked
 
-- **Learning by building:** we built every step ourselves, from raw MIDI files to finished pieces, and compared the options at each step (see [Design choices](#3-model-and-training)).
+- **Learning by building:** we built every step ourselves, from raw MIDI files to finished pieces, and weighed the options for the main decisions (see [Design choices](#3-model-and-training)).
 - **Data before modeling:** the corpus analysis set our later decisions, such as the pitch range and the target note density.
 - **Test, then adjust:** wider pitch shifts made validation perplexity worse, so we kept ±1 semitone.
 - **Finishing the job:** the project ends with playable pieces, an evaluation against a baseline, and a 20-minute video that explains the whole process.
@@ -38,7 +38,7 @@ Download either file and open it in any MIDI player, such as GarageBand or MuseS
 
 ```
 MAESTRO v3 MIDI  ->  parse & clean  ->  visual analysis  ->  REMI tokens  ->  Transformer  ->  constrained sampling  ->  evaluation
-   1,276 files       1,276 kept        11 figures          74M tokens       10.92M params      18 candidates/task      vs. corpus & baseline
+   1,276 files       1,276 kept        7 figures           74M tokens       10.92M params      18 candidates/task      vs. corpus & baseline
 ```
 
 Everything runs in one notebook, [`pipeline.ipynb`](pipeline.ipynb), from raw data to the final MIDI files.
@@ -129,7 +129,7 @@ The baseline is a unigram sampler that draws each `POS`, `VEL`, `NOTE` and `DUR`
 | --- | --- |
 | ![Generated note density](figures/generated_note_density.png) | ![Generated pitch-class entropy](figures/generated_pitch_class_entropy.png) |
 
-Both Transformer outputs sit close to the corpus density, while the baseline is much sparser and, when played back, sounds sparse and disjointed. The baseline's slightly higher entropy reflects randomness rather than richer harmony.
+Both Transformer outputs sit close to the corpus density, while the baseline is much sparser. Part of that gap is by design: the baseline always places 12 notes per bar, and the Transformer outputs were picked from 18 candidates partly for matching the corpus density. When played back, the baseline sounds sparse and disjointed. Its slightly higher entropy reflects randomness rather than richer harmony.
 
 **Continuation coherence (Task 2):** the conditioned output is split at the end of the 4-bar prompt.
 
